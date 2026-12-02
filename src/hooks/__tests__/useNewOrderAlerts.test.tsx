@@ -9,7 +9,11 @@ vi.mock('@/lib/socket', () => ({ getSocket: () => mockSocket }));
 vi.mock('sonner', () => ({ toast: { info: vi.fn(), success: vi.fn(), error: vi.fn() } }));
 
 const navigate = vi.fn();
-vi.mock('react-router-dom', () => ({ useNavigate: () => navigate }));
+let currentPath = '/dashboard';
+vi.mock('react-router-dom', () => ({
+  useNavigate: () => navigate,
+  useLocation: () => ({ pathname: currentPath }),
+}));
 
 const playAlertSound = vi.fn();
 vi.mock('@/utils/alertSound', () => ({ playAlertSound: () => playAlertSound() }));
@@ -24,7 +28,7 @@ import { getLocalDateString } from '@/utils/DateUtils';
 const TODAY = getLocalDateString();
 const TOMORROW = getLocalDateString(new Date(Date.now() + 24 * 60 * 60 * 1000));
 
-const asUser = (roles: UserRole[]): User => ({ id: 'u1', username: 'ana', name: 'Ana', roles } as User);
+const asUser = (roles: UserRole[], id = 'u1'): User => ({ id, username: 'ana', name: 'Ana', roles } as User);
 
 const emitOrderCreated = (order: Record<string, unknown>) => {
   const call = mockSocket.on.mock.calls.find(c => c[0] === 'order:created');
@@ -39,6 +43,7 @@ const newOrder = (overrides: Record<string, unknown> = {}) => ({
   pickupDate: TODAY,
   pickupTime: '15:30',
   orderType: 'cake',
+  createdBy: 'otro-usuario',
   ...overrides,
 });
 
@@ -51,6 +56,7 @@ describe('useNewOrderAlerts', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     currentUser = null;
+    currentPath = '/dashboard';
   });
 
   it('avisa, con sonido, de un pedido para hoy', () => {
@@ -63,6 +69,23 @@ describe('useNewOrderAlerts', () => {
       'Pedido nuevo para hoy #ORD-10',
       expect.objectContaining({ description: 'Juan · Entrega 15:30' })
     );
+  });
+
+  it('no avisa a quien registró el pedido, tenga los roles que tenga', () => {
+    render(['admin', 'baker', 'assembler', 'designer']);
+
+    emitOrderCreated(newOrder({ createdBy: 'u1' }));
+
+    expect(toast.info).not.toHaveBeenCalled();
+    expect(playAlertSound).not.toHaveBeenCalled();
+  });
+
+  it('avisa a los demás del pedido que registró otro, con los mismos roles', () => {
+    render(['admin', 'baker', 'assembler', 'designer']);
+
+    emitOrderCreated(newOrder({ createdBy: 'u2' }));
+
+    expect(toast.info).toHaveBeenCalled();
   });
 
   it('no avisa de un pedido para otro día', () => {
@@ -114,7 +137,10 @@ describe('useNewOrderAlerts', () => {
     [['baker'] as UserRole[], '/baking'],
     [['assembler'] as UserRole[], '/assembly'],
     [['designer'] as UserRole[], '/decoration'],
-    [['designer', 'admin'] as UserRole[], '/admin/orders'],
+    // Con varios roles va a la primera etapa que le toque, no al panel de admin
+    [['designer', 'admin'] as UserRole[], '/decoration'],
+    [['admin', 'baker', 'assembler', 'designer'] as UserRole[], '/baking'],
+    [['assembler', 'designer'] as UserRole[], '/assembly'],
   ])('el botón del aviso lleva a la pantalla de %s', (roles, route) => {
     render(roles);
 
@@ -124,6 +150,17 @@ describe('useNewOrderAlerts', () => {
     options.action.onClick();
 
     expect(navigate).toHaveBeenCalledWith(route);
+  });
+
+  it('no ofrece el botón cuando ya está en esa pantalla', () => {
+    currentPath = '/baking';
+    render(['baker']);
+
+    emitOrderCreated(newOrder());
+
+    const options = (toast.info as ReturnType<typeof vi.fn>).mock.calls[0][1] as { action?: unknown };
+    expect(toast.info).toHaveBeenCalled();
+    expect(options.action).toBeUndefined();
   });
 
   it('se desuscribe al desmontar', () => {
