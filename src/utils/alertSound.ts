@@ -35,7 +35,7 @@ const getContext = (): AudioContext | null => {
 
 // Volumen de cada nota, de 0 a 1. Se multiplica por el volumen del dispositivo,
 // que es el que de verdad manda; arriba de 0.6 la onda satura y suena raspada.
-export const ALERT_VOLUME = 0.5;
+export const ALERT_VOLUME = 0.9;
 
 // Notas agudas y repetidas, para que se escuchen sobre la batidora.
 export const BEEPS: { at: number; frequency: number }[] = [
