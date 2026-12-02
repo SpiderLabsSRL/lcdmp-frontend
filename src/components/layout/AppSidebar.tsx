@@ -28,6 +28,8 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Separator } from '@/components/ui/separator';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
+import { AlertMuteToggle } from '@/components/AlertMuteToggle';
+import { ALERTED_ROLES } from '@/hooks/useNewOrderAlerts';
 
 interface NavItem {
   icon: React.ElementType;
@@ -135,6 +137,8 @@ function SidebarContent({ onNavigate, hideBrand = false }: { onNavigate?: () => 
             </p>
           </div>
         </div>
+        {/* Solo los roles que reciben avisos pueden silenciarlos */}
+        {hasAnyRole(ALERTED_ROLES) && <AlertMuteToggle />}
         <Button 
           variant="ghost" 
           className="w-full justify-start text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-accent"
