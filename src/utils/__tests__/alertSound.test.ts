@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { isAlertMuted, setAlertMuted, playAlertSound } from '../alertSound';
+import { isAlertMuted, setAlertMuted, playAlertSound, BEEPS, ALERT_VOLUME } from '../alertSound';
 
 // El módulo cachea el AudioContext entre llamadas (crear uno por beep agota el
 // límite del navegador), así que cada test de sonido carga el módulo de nuevo.
@@ -24,9 +24,11 @@ const makeNode = () => ({
 const makeContext = (state = 'running') => {
   const resume = vi.fn();
   const oscillators: ReturnType<typeof makeNode>[] = [];
+  const gains: ReturnType<typeof makeNode>[] = [];
   return {
     resume,
     oscillators,
+    gains,
     state,
     currentTime: 0,
     destination: {},
@@ -35,7 +37,11 @@ const makeContext = (state = 'running') => {
       oscillators.push(node);
       return node;
     }),
-    createGain: vi.fn(makeNode),
+    createGain: vi.fn(() => {
+      const node = makeNode();
+      gains.push(node);
+      return node;
+    }),
   };
 };
 
@@ -76,15 +82,35 @@ describe('alertSound', () => {
     expect(() => setAlertMuted(true)).not.toThrow();
   });
 
-  it('emite dos notas cortas', async () => {
+  // Contra BEEPS y ALERT_VOLUME, no contra valores fijos: así cambiar el patrón
+  // o el volumen del aviso no rompe el test.
+  it('emite una nota corta por cada beep definido', async () => {
     const ctx = makeContext();
     (window as any).AudioContext = vi.fn(() => ctx);
 
     await (await freshPlay())();
 
-    expect(ctx.createOscillator).toHaveBeenCalledTimes(2);
-    expect(ctx.oscillators.map(o => o.frequency.value)).toEqual([880, 1175]);
+    expect(ctx.createOscillator).toHaveBeenCalledTimes(BEEPS.length);
+    expect(ctx.oscillators.map(o => o.frequency.value)).toEqual(BEEPS.map(b => b.frequency));
     expect(ctx.oscillators.every(o => o.start.mock.calls.length === 1 && o.stop.mock.calls.length === 1)).toBe(true);
+  });
+
+  it('cada nota sube hasta el volumen configurado y vuelve al silencio', async () => {
+    const ctx = makeContext();
+    (window as any).AudioContext = vi.fn(() => ctx);
+
+    await (await freshPlay())();
+
+    expect(ctx.gains).toHaveLength(BEEPS.length);
+    for (const [index, gain] of ctx.gains.entries()) {
+      const peaks = gain.gain.exponentialRampToValueAtTime.mock.calls.map(([value]: [number]) => value);
+      // Sube al volumen y después se apaga: el silencio no es 0 porque una
+      // rampa exponencial no admite cero.
+      expect(peaks[0]).toBe(ALERT_VOLUME);
+      expect(peaks[1]).toBeLessThan(ALERT_VOLUME);
+      // La nota arranca en el momento que dice su beep
+      expect(gain.gain.setValueAtTime).toHaveBeenCalledWith(expect.any(Number), BEEPS[index].at);
+    }
   });
 
   it('no emite nada cuando está silenciado', async () => {

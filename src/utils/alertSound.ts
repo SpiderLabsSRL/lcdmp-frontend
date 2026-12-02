@@ -33,10 +33,16 @@ const getContext = (): AudioContext | null => {
   return context;
 };
 
-// Dos notas ascendentes, agudas para que se escuchen sobre la batidora.
-const BEEPS: { at: number; frequency: number }[] = [
+// Volumen de cada nota, de 0 a 1. Se multiplica por el volumen del dispositivo,
+// que es el que de verdad manda; arriba de 0.6 la onda satura y suena raspada.
+export const ALERT_VOLUME = 0.5;
+
+// Notas agudas y repetidas, para que se escuchen sobre la batidora.
+export const BEEPS: { at: number; frequency: number }[] = [
   { at: 0, frequency: 880 },
   { at: 0.18, frequency: 1175 },
+  { at: 0.36, frequency: 880 },
+  { at: 0.54, frequency: 1175 },
 ];
 
 export const playAlertSound = (): void => {
@@ -59,7 +65,7 @@ export const playAlertSound = (): void => {
       oscillator.frequency.value = frequency;
       // Rampas exponenciales en vez de un corte seco, que suena a click.
       gain.gain.setValueAtTime(0.0001, start + at);
-      gain.gain.exponentialRampToValueAtTime(0.25, start + at + 0.02);
+      gain.gain.exponentialRampToValueAtTime(ALERT_VOLUME, start + at + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.0001, start + at + 0.15);
       oscillator.connect(gain);
       gain.connect(ctx.destination);
