@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { getWorkItemsAtStage, STAGES_VISIBLE_AT } from '@/utils/workItems';
 
 vi.mock('@/api/api', () => ({
   default: {
@@ -30,7 +31,7 @@ describe('BakingApi (real, axios-backed)', () => {
   });
 
   describe('getBakingOrders', () => {
-    it('gets /orders filtered to itemStage=baking with a limit and maps dates', async () => {
+    it('gets /orders filtered to its stage and the earlier ones, with a limit, and maps dates', async () => {
       const rawOrders = [
         { id: '1', pickupDate: '2026-03-05', createdAt: '2026-01-01T10:00:00.000Z' },
       ];
@@ -39,7 +40,7 @@ describe('BakingApi (real, axios-backed)', () => {
       const result = await bakingApi.getBakingOrders();
 
       expect(mockedApi.get).toHaveBeenCalledWith('/orders', {
-        params: { itemStage: 'baking', limit: 50 },
+        params: { itemStage: 'pending,baking', limit: 50 },
         signal: undefined,
       });
       expect(result[0].pickupDate).toEqual(new Date(2026, 2, 5));
@@ -53,7 +54,7 @@ describe('BakingApi (real, axios-backed)', () => {
       await bakingApi.getBakingOrders(controller.signal);
 
       expect(mockedApi.get).toHaveBeenCalledWith('/orders', {
-        params: { itemStage: 'baking', limit: 50 },
+        params: { itemStage: 'pending,baking', limit: 50 },
         signal: controller.signal,
       });
     });
@@ -68,35 +69,6 @@ describe('BakingApi (real, axios-backed)', () => {
       mockedApi.get.mockRejectedValue(new Error('Network Error'));
 
       await expect(bakingApi.getBakingOrders()).rejects.toThrow('Network Error');
-    });
-  });
-
-  describe('getBakedProductsStock', () => {
-    it('gets /inventory/baked-products and maps date fields', async () => {
-      const raw = [
-        { id: '1', name: 'Base chocolate', expiresAt: '2026-02-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' },
-        { id: '2', name: 'Base vainilla', expiresAt: null, createdAt: '2026-01-01T00:00:00.000Z' },
-      ];
-      mockedApi.get.mockResolvedValue({ data: { success: true, data: raw } });
-
-      const result = await bakingApi.getBakedProductsStock();
-
-      expect(mockedApi.get).toHaveBeenCalledWith('/inventory/baked-products');
-      expect(result[0].createdAt).toEqual(new Date(raw[0].createdAt));
-      expect(result[0].expiresAt).toEqual(new Date(raw[0].expiresAt as string));
-      expect(result[1].expiresAt).toBeUndefined();
-    });
-
-    it('throws with the backend message when success is false', async () => {
-      mockedApi.get.mockResolvedValue({ data: { success: false, message: 'Error al obtener stock de productos horneados' } });
-
-      await expect(bakingApi.getBakedProductsStock()).rejects.toThrow('Error al obtener stock de productos horneados');
-    });
-
-    it('throws with a connection error when the request itself fails', async () => {
-      mockedApi.get.mockRejectedValue(new Error('Network Error'));
-
-      await expect(bakingApi.getBakedProductsStock()).rejects.toThrow('Network Error');
     });
   });
 
@@ -137,6 +109,15 @@ describe('BakingApi (real, axios-backed)', () => {
       expect(result.createdAt).toEqual(new Date(raw.createdAt));
     });
 
+    it('sends the baked dough quantities the baker confirmed', async () => {
+      const raw = { id: '1', status: 'baking', pickupDate: '2026-03-05T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' };
+      mockedApi.patch.mockResolvedValue({ data: { success: true, data: raw } });
+
+      await bakingApi.completeItem('1', 'custom_cake', 'cake-1', [3, 1]);
+
+      expect(mockedApi.patch).toHaveBeenCalledWith('/orders/1/items/custom_cake/cake-1/advance', { toStage: 'assembling', bakedQuantities: [3, 1] });
+    });
+
     it('throws with the backend message when success is false', async () => {
       mockedApi.patch.mockResolvedValue({ data: { success: false, message: 'Error al actualizar la etapa' } });
 
@@ -158,25 +139,14 @@ describe('MockBakingApi (in-memory)', () => {
     mockApi = new MockBakingApi();
   });
 
-  it('returns only orders that have at least one item in the baking stage', async () => {
+  it('returns the orders with at least one line in its stage or in an earlier one', async () => {
     const orders = await mockApi.getBakingOrders();
 
     expect(orders.length).toBeGreaterThan(0);
-    expect(orders.every(o =>
-      o.customCakes.some(c => c.status === 'baking') ||
-      (o.items || []).some(i => i.status === 'baking') ||
-      (o.sweetTableCombos || []).some(combo => combo.products.some(p => p.status === 'baking')) ||
-      (o.sweetTableExtras || []).some(e => e.status === 'baking')
-    )).toBe(true);
+    // Hornos ve lo que se hornea y lo que viene (pendiente), nada más adelante
+    expect(orders.every(o => getWorkItemsAtStage([o], STAGES_VISIBLE_AT.baking).length > 0)).toBe(true);
     // Order '1' is the only mock order with a custom cake in the baking stage.
-    expect(orders.map(o => o.id)).toEqual(['1']);
-  });
-
-  it('returns only cake_base baked products for stock', async () => {
-    const stock = await mockApi.getBakedProductsStock();
-
-    expect(stock.length).toBeGreaterThan(0);
-    expect(stock.every(p => p.type === 'cake_base')).toBe(true);
+    expect(orders.map(o => o.id)).toContain('1');
   });
 
   it('updates the status of an existing order', async () => {

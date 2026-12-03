@@ -1,29 +1,27 @@
 import api from '@/api/api';
-import { mockOrders, mockBakedProducts } from '@/data/mockData';
-import { getWorkItemsAtStage } from '@/utils/workItems';
-import type { Order, OrderStatus, CustomCake, BakedProduct, WorkItemType } from '@/types';
+import { mockOrders } from '@/data/mockData';
+import { getWorkItemsAtStage, STAGES_VISIBLE_AT } from '@/utils/workItems';
+import type { Order, OrderStatus, CustomCake, WorkItemType } from '@/types';
 
 export interface IBakingApi {
   getBakingOrders(signal?: AbortSignal): Promise<Order[]>;
-  getBakedProductsStock(): Promise<BakedProduct[]>;
   updateOrderStatus(id: string, status: OrderStatus): Promise<Order>;
-  completeItem(orderId: string, itemType: WorkItemType, itemId: string): Promise<Order>;
+  // bakedQuantities: unidades de masa que el hornero confirmó (una por ítem que propone el backend)
+  completeItem(orderId: string, itemType: WorkItemType, itemId: string, bakedQuantities?: number[]): Promise<Order>;
 }
 
 export class MockBakingApi implements IBakingApi {
   private orders: Order[] = [];
-  private bakedProducts: BakedProduct[] = [];
 
   constructor() {
     this.orders = [...mockOrders];
-    this.bakedProducts = [...mockBakedProducts];
   }
 
   async getBakingOrders(signal?: AbortSignal): Promise<Order[]> {
     await this.simulateNetworkDelay();
 
     return this.orders
-      .filter(o => getWorkItemsAtStage([o], 'baking').length > 0)
+      .filter(o => getWorkItemsAtStage([o], STAGES_VISIBLE_AT.baking).length > 0)
       .sort((a, b) => {
         const hoursA = this.getHoursUntilPickup(a.pickupDate);
         const hoursB = this.getHoursUntilPickup(b.pickupDate);
@@ -31,11 +29,6 @@ export class MockBakingApi implements IBakingApi {
         const portionsB = this.getTotalPortions(b.customCakes);
         return (hoursA - portionsA / 10) - (hoursB - portionsB / 10);
       });
-  }
-
-  async getBakedProductsStock(): Promise<BakedProduct[]> {
-    await this.simulateNetworkDelay();
-    return this.bakedProducts.filter(p => p.type === 'cake_base');
   }
 
   async updateOrderStatus(id: string, status: OrderStatus): Promise<Order> {
@@ -52,7 +45,7 @@ export class MockBakingApi implements IBakingApi {
     return this.orders[index];
   }
 
-  async completeItem(orderId: string, itemType: WorkItemType, itemId: string): Promise<Order> {
+  async completeItem(orderId: string, itemType: WorkItemType, itemId: string, bakedQuantities?: number[]): Promise<Order> {
     await this.simulateNetworkDelay();
 
     const index = this.orders.findIndex(o => o.id === orderId);
@@ -82,7 +75,8 @@ export class BakingApi implements IBakingApi {
   async getBakingOrders(signal?: AbortSignal): Promise<Order[]> {
     try {
       const params: any = {};
-      params.itemStage = 'baking';
+      // Hornos también ve lo pendiente, para saber qué trabajo viene
+      params.itemStage = STAGES_VISIBLE_AT.baking.join(',');
 			params.limit = 50;
 
       const response = await api.get('/orders', {
@@ -115,25 +109,6 @@ export class BakingApi implements IBakingApi {
     }
   }
 
-  async getBakedProductsStock(): Promise<BakedProduct[]> {
-    try {
-      const response = await api.get('/inventory/baked-products');
-      
-      if (!response.data.success) {
-        throw new Error(response.data.message || 'Error al obtener stock de productos horneados');
-      }
-      
-      return response.data.data.map((product: any) => ({
-        ...product,
-        expiresAt: product.expiresAt ? new Date(product.expiresAt) : undefined,
-        createdAt: new Date(product.createdAt)
-      }));
-    } catch (error: any) {
-      console.error('Error en getBakedProductsStock:', error);
-      throw new Error(error.response?.data?.message || error.message || 'Error de conexión');
-    }
-  }
-
   async updateOrderStatus(id: string, status: OrderStatus): Promise<Order> {
     try {
       const response = await api.patch(`/orders/${id}/status`, { status });
@@ -153,9 +128,9 @@ export class BakingApi implements IBakingApi {
     }
   }
 
-  async completeItem(orderId: string, itemType: WorkItemType, itemId: string): Promise<Order> {
+  async completeItem(orderId: string, itemType: WorkItemType, itemId: string, bakedQuantities?: number[]): Promise<Order> {
     try {
-      const response = await api.patch(`/orders/${orderId}/items/${itemType}/${itemId}/advance`, { toStage: 'assembling' });
+      const response = await api.patch(`/orders/${orderId}/items/${itemType}/${itemId}/advance`, { toStage: 'assembling', bakedQuantities });
 
       if (!response.data.success) {
         throw new Error(response.data.message || 'Error al actualizar la etapa');

@@ -44,6 +44,21 @@ describe('AppSidebar', () => {
     vi.mocked(useIsMobile).mockReturnValue(false);
   });
 
+  it('lets a production user silence the alerts, but does not offer it to a seller', async () => {
+    setLoggedInUser(['baker']);
+    const { unmount } = renderSidebar();
+
+    await waitFor(() => expect(screen.getByText('Test User')).toBeInTheDocument());
+    expect(screen.getByText('Avisos con sonido')).toBeInTheDocument();
+
+    unmount();
+    setLoggedInUser(['seller']);
+    renderSidebar();
+
+    await waitFor(() => expect(screen.getByText('Test User')).toBeInTheDocument());
+    expect(screen.queryByText('Avisos con sonido')).not.toBeInTheDocument();
+  });
+
   it('shows every nav item for an admin user', async () => {
     setLoggedInUser(['admin']);
     renderSidebar();

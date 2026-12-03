@@ -15,6 +15,7 @@ import {
   Hammer,
   PackagePlus,
   HandCoins,
+  ClipboardList,
   LogOut,
   Menu,
   X
@@ -27,6 +28,8 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Separator } from '@/components/ui/separator';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
+import { AlertMuteToggle } from '@/components/AlertMuteToggle';
+import { ALERTED_ROLES } from '@/hooks/useNewOrderAlerts';
 
 interface NavItem {
   icon: React.ElementType;
@@ -39,6 +42,7 @@ const navItems: NavItem[] = [
   { icon: Home, label: 'Inicio', href: '/dashboard' },
   { icon: ShoppingCart, label: 'Ventas', href: '/sales', roles: ['seller', 'admin'] },
   { icon: Package, label: 'Pedidos', href: '/orders', roles: ['seller', 'admin'] },
+  { icon: ClipboardList, label: 'Admin Pedidos', href: '/admin/orders', roles: ['admin'] },
   { icon: HandCoins, label: 'Garantías', href: '/guarantees', roles: ['seller', 'admin'] },
   { icon: Cake, label: 'Productos', href: '/products', roles: ['admin'] },
   { icon: Warehouse, label: 'Inventario', href: '/inventory', roles: ['admin', 'baker'] },
@@ -133,6 +137,8 @@ function SidebarContent({ onNavigate, hideBrand = false }: { onNavigate?: () => 
             </p>
           </div>
         </div>
+        {/* Solo los roles que reciben avisos pueden silenciarlos */}
+        {hasAnyRole(ALERTED_ROLES) && <AlertMuteToggle />}
         <Button 
           variant="ghost" 
           className="w-full justify-start text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-accent"
